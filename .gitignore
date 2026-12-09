@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+wheels/
+*.egg-info/
+.eggs/
+.venv/
+venv/
+ENV/
+
+# Test / coverage / lint
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Env, secrets & token files — never commit tokens
+.env
+.env.*
+!.env.example
+data/
+tokens.json
+*tokens*.json
+!tests/**/*.json
+!src/**/*.json
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Misc
+*.db
+.uv/
+uv.lock
