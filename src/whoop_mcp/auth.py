@@ -8,7 +8,7 @@ from collections.abc import Iterable
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-PUBLIC_PATHS = frozenset({"/health"})
+PUBLIC_PATHS = frozenset({"/health", "/metrics"})
 
 
 def auth_token_from_env() -> str | None:
@@ -55,7 +55,7 @@ class BearerAuthMiddleware:
 
     When ``expected_token`` is empty/None, all requests pass through.
     When a token is set: HTTP is gated, websockets are rejected (1008), and only
-    the ``lifespan`` scope bypasses the gate. ``/health`` is public (exact path).
+    the ``lifespan`` scope bypasses the gate. ``/health`` and ``/metrics`` are public (exact paths).
     """
 
     def __init__(

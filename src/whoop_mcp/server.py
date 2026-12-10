@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import sys
+import time
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
@@ -25,6 +26,12 @@ from whoop_mcp.client import (
     DEFAULT_MAX_RECORDS,
     WhoopClient,
     WhoopError,
+)
+from whoop_mcp.metrics import CONTENT_TYPE as METRICS_CONTENT_TYPE
+from whoop_mcp.metrics import (
+    UNKNOWN_TOOL,
+    classify_tool_result,
+    get_metrics,
 )
 from whoop_mcp.oauth import (
     run_auth_login,
@@ -82,7 +89,31 @@ class WhoopMCPServer(MCPServer):
         arguments: dict[str, Any],
         context: Any | None = None,
     ) -> CallToolResult | InputRequiredResult:
+        started = time.perf_counter()
         tool = self._tool_manager.get_tool(name)
+        # Bound label cardinality: only registered tool names are exported.
+        tool_label = name if tool is not None else UNKNOWN_TOOL
+        outcome = "success"
+        try:
+            result = await self._call_tool_inner(name, arguments, context, tool)
+        except BaseException:
+            outcome = "error"
+            raise
+        else:
+            outcome = classify_tool_result(result)
+            return result
+        finally:
+            get_metrics().record_tool_call(
+                tool_label, outcome, time.perf_counter() - started
+            )
+
+    async def _call_tool_inner(
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        context: Any | None,
+        tool: Any | None,
+    ) -> CallToolResult | InputRequiredResult:
         if tool is not None and arguments:
             props = (tool.parameters or {}).get("properties") or {}
             if isinstance(props, dict) and props:
@@ -216,6 +247,12 @@ def _err(exc: Exception) -> str:
 async def health_check(_request: Request) -> Response:
     """Cheap liveness probe for streamable-HTTP (no upstream WHOOP call)."""
     return JSONResponse({"status": "ok", "version": __version__})
+
+
+@mcp.custom_route("/metrics", methods=["GET"])
+async def metrics_endpoint(_request: Request) -> Response:
+    """Prometheus text exposition (no auth; LAN/tailnet only)."""
+    return Response(get_metrics().render(), media_type=METRICS_CONTENT_TYPE)
 
 
 # --- Collection tools ---

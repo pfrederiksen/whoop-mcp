@@ -25,6 +25,7 @@ Self-hosted, **read-only** [MCP](https://modelcontextprotocol.io) server for the
 - **Resilient HTTP client** — respects `Retry-After` on `429` and uses exponential backoff with jitter on `5xx`/timeouts
 - **stdio** (Claude Desktop / Cursor) or **streamable-HTTP** (Docker / LAN / Tailscale) with optional `MCP_AUTH_TOKEN` bearer auth and `MCP_ALLOWED_HOSTS` DNS-rebinding protection
 - **Secret- & PII-safe logging** — tokens, client secrets, auth codes, and emails are redacted from logs and errors ([SECURITY.md](SECURITY.md))
+- **Prometheus metrics** — `GET /metrics` on the same port as `/mcp` (no auth; LAN/tailnet only) for VictoriaMetrics/Prometheus scrapes ([docs/metrics.md](docs/metrics.md))
 
 ## Quick start
 
@@ -72,6 +73,7 @@ See [docs/tools.md](docs/tools.md) for full arguments and example outputs.
 - [OAuth & Token Management](docs/oauth.md) — login flow, paste mode, rotation, locking, and revoke
 - [Deployment (Docker, Tailscale & LAN)](docs/deployment.md) — Compose, bearer auth, host allowlists, backups
 - [Tools Reference](docs/tools.md) — every tool, parameter, and sample response
+- [Metrics](docs/metrics.md) — Prometheus `/metrics` endpoint, metric list, scrape config
 - [Troubleshooting](docs/troubleshooting.md) — `401`/`invalid_grant`, `421`, `429`, empty ranges, permissions
 - [Development](docs/development.md) — local setup, testing, and linting
 

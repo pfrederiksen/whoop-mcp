@@ -40,3 +40,7 @@ tokens.json
 *.db
 .uv/
 uv.lock
+
+# Local compose overrides (host-specific; see docker-compose.override.example.yml)
+docker-compose.override.yml
+compose.override.yml

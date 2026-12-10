@@ -43,3 +43,9 @@ chmod 600 ~/.config/whoop-mcp/tokens.json
 # or for Docker bind mount:
 sudo chown 10001:10001 data && chmod 700 data && chmod 600 data/tokens.json
 ```
+
+## `/metrics` returns `404`
+
+Metrics are served only on the HTTP transports (`MCP_TRANSPORT=streamable-http`
+or `sse`), at the same port as `/mcp`. Check the version with `/health`; metrics
+were added in `0.2.0`.

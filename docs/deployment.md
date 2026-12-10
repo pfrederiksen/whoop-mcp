@@ -33,7 +33,7 @@ The included `docker-compose.yml` binds to `127.0.0.1:8001` (mapping to port `80
 5. **Verify health** (no upstream WHOOP call):
    ```bash
    curl -s http://127.0.0.1:8001/health
-   # {"status":"ok","version":"0.1.0"}
+   # {"status":"ok","version":"0.2.0"}
    ```
 
 ## Connector URL & bearer auth
@@ -67,3 +67,22 @@ Avoid `MCP_ALLOWED_HOSTS=*` unless you are on a fully trusted network and have `
   git pull
   docker compose up -d --build
   ```
+
+## Metrics
+
+`GET /metrics` on the same port serves Prometheus text exposition with no auth,
+like `/health`. See [docs/metrics.md](metrics.md) for the metric list, label
+rules, and a sample VictoriaMetrics/Prometheus scrape config.
+
+## Host-specific compose overrides
+
+To pin the image tag, set a logging driver, or point the data volume elsewhere
+without modifying the tracked `docker-compose.yml`, copy the example override:
+
+```bash
+cp docker-compose.override.example.yml docker-compose.override.yml
+```
+
+Docker Compose merges `docker-compose.override.yml` automatically. That file is
+git-ignored, so host-specific settings never appear as local changes in the
+checkout.

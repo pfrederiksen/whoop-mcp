@@ -16,6 +16,7 @@ from typing import Any
 import httpx
 
 from whoop_mcp import __version__
+from whoop_mcp.metrics import get_metrics
 from whoop_mcp.redact import redact_secrets
 from whoop_mcp.tokens import TokenData, TokenStore
 
@@ -304,11 +305,13 @@ class WhoopClient:
                         headers={"Content-Type": "application/x-www-form-urlencoded"},
                     )
                 except httpx.HTTPError as exc:
+                    get_metrics().record_token_refresh(success=False)
                     raise WhoopAuthError(
                         f"Token refresh network error: {redact_secrets(str(exc))}"
                     ) from exc
 
                 if resp.status_code >= 400:
+                    get_metrics().record_token_refresh(success=False)
                     detail = ""
                     try:
                         err_json = resp.json()
@@ -329,11 +332,13 @@ class WhoopClient:
                     payload = resp.json()
                     new_tokens = TokenData.from_token_response(payload)
                 except (ValueError, KeyError) as exc:
+                    get_metrics().record_token_refresh(success=False)
                     raise WhoopAuthError(
                         f"Invalid token refresh response: {exc}"
                     ) from exc
 
                 self.token_store.save(new_tokens)
+                get_metrics().record_token_refresh(success=True)
                 logger.info(
                     "Refreshed WHOOP access token (expires at %s)",
                     new_tokens.expires_at_iso(),
@@ -359,6 +364,9 @@ class WhoopClient:
             try:
                 resp = await http.request(method, url, params=params, headers=headers)
             except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                get_metrics().record_api_error(
+                    "timeout" if isinstance(exc, httpx.TimeoutException) else "network"
+                )
                 if attempt < self.max_retries:
                     delay = self._backoff_delay(attempt)
                     logger.warning(
@@ -376,6 +384,11 @@ class WhoopClient:
                     f"WHOOP API request failed after {self.max_retries + 1} attempts: "
                     f"{redact_secrets(str(exc))}"
                 ) from exc
+
+            if resp.status_code >= 400 and not (
+                resp.status_code == 404 and allow_404
+            ):
+                get_metrics().record_api_error(resp.status_code)
 
             if resp.status_code == 401 and not refreshed_on_401:
                 refreshed_on_401 = True
@@ -415,11 +428,13 @@ class WhoopClient:
                 raise WhoopError(f"WHOOP API error (HTTP {resp.status_code}): {detail}")
 
             if resp.status_code == 204 or not resp.content:
+                get_metrics().record_successful_fetch()
                 return {}
             try:
                 data = resp.json()
             except ValueError as exc:
                 raise WhoopError(f"WHOOP API returned invalid JSON: {exc}") from exc
+            get_metrics().record_successful_fetch()
             return data if isinstance(data, dict) else {"data": data}
 
         raise WhoopError(f"WHOOP API request exhausted retries for {path}")

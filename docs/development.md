@@ -43,3 +43,8 @@ tests/
   test_redact.py
   test_server.py
 ```
+
+## Project layout note
+
+`src/whoop_mcp/metrics.py` holds the dependency-free Prometheus registry used by
+`GET /metrics` (see [metrics.md](metrics.md)).
