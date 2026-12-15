@@ -33,7 +33,7 @@ The included `docker-compose.yml` binds to `127.0.0.1:8001` (mapping to port `80
 5. **Verify health** (no upstream WHOOP call):
    ```bash
    curl -s http://127.0.0.1:8001/health
-   # {"status":"ok","version":"0.2.0"}
+   # {"status":"ok","version":"0.2.1"}
    ```
 
 ## Connector URL & bearer auth

@@ -10,6 +10,20 @@ whoop-mcp auth login
 docker compose exec -it whoop-mcp whoop-mcp auth login --paste
 ```
 
+## `auth_status` says `expired: true` but data still works
+
+Access tokens last about an hour and are refreshed on the next request, so the
+stored token can be expired while everything works. Before 0.2.1 the
+`auth_status` tool only read the file. From 0.2.1 it refreshes first by default
+and reports the real expiry; if it returns `refresh_error`, re-authenticate.
+
+## Negative cycle IDs
+
+WHOOP returns cycle IDs as signed 32-bit integers, so cycles created after the
+sequence passed 2^31 have negative IDs (for example `-2145071481`). They are
+valid: pass them to `get_cycle`, `get_cycle_sleep`, and `get_cycle_recovery`
+exactly as returned. See [Tools: cycle IDs above 2^31](tools.md#cycle-ids-above-231-negative-cycle-ids).
+
 ## `421 Invalid Host header` (streamable-HTTP)
 
 DNS-rebinding protection rejects unknown `Host` headers by default. Add your LAN or Tailscale MagicDNS hostname to `MCP_ALLOWED_HOSTS`:

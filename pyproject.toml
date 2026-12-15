@@ -1,6 +1,6 @@
 [project]
 name = "whoop-mcp"
-version = "0.2.0"
+version = "0.2.1"
 description = "Self-hosted, read-only MCP server for the WHOOP developer API v2."
 readme = "README.md"
 license = "MIT"

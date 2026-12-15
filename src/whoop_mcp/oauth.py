@@ -235,11 +235,16 @@ def run_auth_status(*, token_store: TokenStore | None = None) -> dict[str, objec
         print(f"Not authenticated (no token file at {status['token_file']})")
     else:
         scopes = " ".join(status["scopes"]) if isinstance(status["scopes"], list) else ""
-        state = "expired" if status["expired"] else "valid"
+        if status["expired"]:
+            state = "access token expired; refreshed automatically on next request"
+        else:
+            state = "access token valid"
         print(
             f"Authenticated ({state}); token file: {status['token_file']}; "
             f"scopes: {scopes}; expires at {status['expires_at']}"
         )
+        if status["expired"]:
+            print("Run `whoop-mcp auth refresh` to refresh now.")
     return status
 
 

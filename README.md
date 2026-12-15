@@ -55,7 +55,7 @@ Self-hosted, **read-only** [MCP](https://modelcontextprotocol.io) server for the
 | `list_cycles` | Paginated physiological cycles (strain, kilojoule, heart rate) |
 | `list_sleeps` | Paginated sleep records (stages, efficiency, respiratory rate) |
 | `list_workouts` | Paginated workouts (`sport_name`, strain, HR zone durations) |
-| `get_cycle` | Single cycle by ID (`404` returns graceful not-found) |
+| `get_cycle` | Single cycle by ID; accepts negative or >2^31 IDs (`404` returns graceful not-found) |
 | `get_sleep` | Single sleep by ID (`404` returns graceful not-found) |
 | `get_workout` | Single workout by ID (`404` returns graceful not-found) |
 | `get_cycle_sleep` | Sleep associated with a cycle ID |
@@ -63,7 +63,7 @@ Self-hosted, **read-only** [MCP](https://modelcontextprotocol.io) server for the
 | `get_latest_recovery` | Compact summary of the most recent `SCORED` recovery |
 | `get_profile` | Basic user profile (returned to caller only, never logged) |
 | `get_body_measurements` | Height, weight, and max heart rate |
-| `auth_status` | Token presence, granted scopes, and expiry (never token values) |
+| `auth_status` | Token presence, granted scopes, and live access-token expiry (refreshes an expired token first; never token values) |
 
 See [docs/tools.md](docs/tools.md) for full arguments and example outputs.
 

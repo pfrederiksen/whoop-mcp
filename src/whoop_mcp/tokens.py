@@ -29,6 +29,10 @@ def default_token_file() -> Path:
     return DEFAULT_LOCAL_TOKEN_PATH
 
 
+def _iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts, tz=UTC).isoformat().replace("+00:00", "Z")
+
+
 @dataclass(frozen=True)
 class TokenData:
     """OAuth2 token bundle persisted on disk."""
@@ -38,6 +42,9 @@ class TokenData:
     expires_at: float
     scope: str = ""
     token_type: str = "Bearer"
+    #: Unix time the access token was issued (set on login and every refresh).
+    #: Optional so token files written by older versions still load.
+    obtained_at: float | None = None
 
     @classmethod
     def from_token_response(
@@ -45,10 +52,19 @@ class TokenData:
         payload: dict[str, Any],
         *,
         now: float | None = None,
+        previous: TokenData | None = None,
     ) -> TokenData:
+        """Build a token bundle from an OAuth2 token endpoint response.
+
+        ``previous`` is the bundle being refreshed. WHOOP normally rotates the
+        refresh token on every refresh; if a response omits ``refresh_token``
+        (or ``scope``), the previous value is kept instead of failing.
+        """
         now_ts = time.time() if now is None else now
         access_token = str(payload.get("access_token") or "").strip()
         refresh_token = str(payload.get("refresh_token") or "").strip()
+        if not refresh_token and previous is not None:
+            refresh_token = previous.refresh_token
         if not access_token:
             raise ValueError("Token response missing access_token")
         if not refresh_token:
@@ -57,6 +73,8 @@ class TokenData:
             )
         expires_in = float(payload.get("expires_in", 3600))
         scope = str(payload.get("scope") or "").strip()
+        if not scope and previous is not None:
+            scope = previous.scope
         token_type = str(payload.get("token_type") or "Bearer").strip()
         return cls(
             access_token=access_token,
@@ -64,6 +82,7 @@ class TokenData:
             expires_at=now_ts + expires_in,
             scope=scope,
             token_type=token_type,
+            obtained_at=now_ts,
         )
 
     @classmethod
@@ -74,23 +93,36 @@ class TokenData:
             expires_at=float(data["expires_at"]),
             scope=str(data.get("scope") or ""),
             token_type=str(data.get("token_type") or "Bearer"),
+            obtained_at=(
+                float(data["obtained_at"]) if data.get("obtained_at") is not None else None
+            ),
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "access_token": self.access_token,
             "refresh_token": self.refresh_token,
             "expires_at": self.expires_at,
             "scope": self.scope,
             "token_type": self.token_type,
         }
+        if self.obtained_at is not None:
+            data["obtained_at"] = self.obtained_at
+        return data
 
     def is_expired(self, *, leeway_seconds: float = 60.0, now: float | None = None) -> bool:
         now_ts = time.time() if now is None else now
         return now_ts >= (self.expires_at - leeway_seconds)
 
     def expires_at_iso(self) -> str:
-        return datetime.fromtimestamp(self.expires_at, tz=UTC).isoformat().replace("+00:00", "Z")
+        return _iso(self.expires_at)
+
+    def obtained_at_iso(self) -> str | None:
+        return _iso(self.obtained_at) if self.obtained_at is not None else None
+
+    def expires_in_seconds(self, *, now: float | None = None) -> int:
+        now_ts = time.time() if now is None else now
+        return int(self.expires_at - now_ts)
 
     def scopes_list(self) -> list[str]:
         return [s for s in self.scope.split() if s]

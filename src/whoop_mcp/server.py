@@ -414,8 +414,13 @@ async def list_workouts(
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
-async def get_cycle(cycle_id: str) -> str:
-    """Get a single WHOOP physiological cycle by ID (404 returns a graceful not-found)."""
+async def get_cycle(cycle_id: str | int) -> str:
+    """Get a single WHOOP physiological cycle by ID (404 returns a graceful not-found).
+
+    Args:
+        cycle_id: Cycle ID exactly as returned by WHOOP (string or integer; may be
+            negative or above 2**31). The 32-bit alias is retried on 404.
+    """
     try:
         async with _client() as client:
             return _ok(await client.get_cycle(cycle_id))
@@ -424,8 +429,12 @@ async def get_cycle(cycle_id: str) -> str:
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
-async def get_sleep(sleep_id: str) -> str:
-    """Get a single WHOOP sleep record by ID (404 returns a graceful not-found)."""
+async def get_sleep(sleep_id: str | int) -> str:
+    """Get a single WHOOP sleep record by ID (404 returns a graceful not-found).
+
+    Args:
+        sleep_id: ID exactly as returned by WHOOP (a UUID string in API v2).
+    """
     try:
         async with _client() as client:
             return _ok(await client.get_sleep(sleep_id))
@@ -434,8 +443,12 @@ async def get_sleep(sleep_id: str) -> str:
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
-async def get_workout(workout_id: str) -> str:
-    """Get a single WHOOP workout record by ID (404 returns a graceful not-found)."""
+async def get_workout(workout_id: str | int) -> str:
+    """Get a single WHOOP workout record by ID (404 returns a graceful not-found).
+
+    Args:
+        workout_id: ID exactly as returned by WHOOP (a UUID string in API v2).
+    """
     try:
         async with _client() as client:
             return _ok(await client.get_workout(workout_id))
@@ -444,8 +457,13 @@ async def get_workout(workout_id: str) -> str:
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
-async def get_cycle_sleep(cycle_id: str) -> str:
-    """Get the sleep associated with a specific WHOOP cycle ID."""
+async def get_cycle_sleep(cycle_id: str | int) -> str:
+    """Get the sleep associated with a specific WHOOP cycle ID.
+
+    Args:
+        cycle_id: Cycle ID exactly as returned by WHOOP (string or integer; may be
+            negative or above 2**31). The 32-bit alias is retried on 404.
+    """
     try:
         async with _client() as client:
             return _ok(await client.get_cycle_sleep(cycle_id))
@@ -454,8 +472,13 @@ async def get_cycle_sleep(cycle_id: str) -> str:
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
-async def get_cycle_recovery(cycle_id: str) -> str:
-    """Get the recovery associated with a specific WHOOP cycle ID."""
+async def get_cycle_recovery(cycle_id: str | int) -> str:
+    """Get the recovery associated with a specific WHOOP cycle ID.
+
+    Args:
+        cycle_id: Cycle ID exactly as returned by WHOOP (string or integer; may be
+            negative or above 2**31). The 32-bit alias is retried on 404.
+    """
     try:
         async with _client() as client:
             return _ok(await client.get_cycle_recovery(cycle_id))
@@ -497,11 +520,17 @@ async def get_body_measurements() -> str:
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
-async def auth_status() -> str:
-    """Check whether WHOOP OAuth tokens exist, granted scopes, and expiry (never tokens)."""
+async def auth_status(refresh_if_expired: bool = True) -> str:
+    """Check WHOOP OAuth tokens: presence, granted scopes, and live expiry (never tokens).
+
+    Args:
+        refresh_if_expired: Refresh an expired access token first (default true), so
+            expires_at is the real current expiry and a dead refresh token shows up as
+            refresh_error. Set false to report the stored file without network calls.
+    """
     try:
-        client = _client()
-        return _ok(client.auth_status())
+        async with _client() as client:
+            return _ok(await client.check_auth(refresh_if_expired=refresh_if_expired))
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
 

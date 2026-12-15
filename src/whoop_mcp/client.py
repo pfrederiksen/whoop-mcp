@@ -54,6 +54,11 @@ HARD_MAX_RECORDS = 10000
 
 _DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_INT_ID_RE = re.compile(r"^-?\d{1,20}$")
+
+_INT32_SPAN = 2**32
+_INT32_MIN = -(2**31)
+_UINT32_MAX = 2**32 - 1
 
 # Shared per-path asyncio locks so concurrent requests in the same process
 # coordinate token refreshes even across separate WhoopClient instances.
@@ -124,10 +129,36 @@ def validate_time_range(
 
 
 def validate_resource_id(value: str | int, *, name: str = "id") -> str:
+    """Normalize a WHOOP resource ID to a string without any integer narrowing.
+
+    Accepts integers of any size (Python ints are arbitrary precision) or strings
+    such as UUIDs. IDs are always handled as strings internally so values above
+    2**31 (or 2**53) are never truncated or rounded.
+    """
+    if isinstance(value, bool):
+        raise WhoopError(f"Invalid {name}: must be a string or integer, not a boolean")
     text = str(value).strip()
     if not text or not _ID_RE.fullmatch(text):
         raise WhoopError(f"Invalid {name}: must be 1-128 alphanumeric, '-', or '_' characters")
     return text
+
+
+def int32_alias(resource_id: str) -> str | None:
+    """Return the other 32-bit spelling of a numeric ID, or ``None``.
+
+    WHOOP serializes cycle IDs as signed 32-bit integers, so once the sequence
+    passed 2**31 new IDs come back negative (for example ``-2145071481`` is the
+    wrapped form of ``2149895815``). Some endpoints only accept one spelling, so
+    single-resource lookups retry with the alias after a ``404``.
+    """
+    if not _INT_ID_RE.fullmatch(resource_id):
+        return None
+    number = int(resource_id)
+    if 2**31 <= number <= _UINT32_MAX:
+        return str(number - _INT32_SPAN)
+    if _INT32_MIN <= number < 0:
+        return str(number + _INT32_SPAN)
+    return None
 
 
 def _parse_retry_after(header_value: str | None) -> float | None:
@@ -330,7 +361,7 @@ class WhoopClient:
 
                 try:
                     payload = resp.json()
-                    new_tokens = TokenData.from_token_response(payload)
+                    new_tokens = TokenData.from_token_response(payload, previous=current)
                 except (ValueError, KeyError) as exc:
                     get_metrics().record_token_refresh(success=False)
                     raise WhoopAuthError(
@@ -340,8 +371,11 @@ class WhoopClient:
                 self.token_store.save(new_tokens)
                 get_metrics().record_token_refresh(success=True)
                 logger.info(
-                    "Refreshed WHOOP access token (expires at %s)",
+                    "Refreshed WHOOP access token (expires at %s; refresh token %s)",
                     new_tokens.expires_at_iso(),
+                    "rotated"
+                    if new_tokens.refresh_token != current.refresh_token
+                    else "unchanged",
                 )
                 return new_tokens
 
@@ -541,9 +575,20 @@ class WhoopClient:
 
     # --- Single-resource endpoints ---
 
-    async def get_cycle(self, cycle_id: str | int) -> dict[str, Any]:
+    async def _get_cycle_resource(
+        self, cycle_id: str | int, suffix: str = ""
+    ) -> tuple[str, dict[str, Any] | None]:
+        """GET ``/v2/cycle/{id}{suffix}``, retrying the 32-bit alias on ``404``."""
         cid = validate_resource_id(cycle_id, name="cycle_id")
-        data = await self._request("GET", f"/v2/cycle/{cid}", allow_404=True)
+        data = await self._request("GET", f"/v2/cycle/{cid}{suffix}", allow_404=True)
+        if data is None:
+            alias = int32_alias(cid)
+            if alias is not None:
+                data = await self._request("GET", f"/v2/cycle/{alias}{suffix}", allow_404=True)
+        return cid, data
+
+    async def get_cycle(self, cycle_id: str | int) -> dict[str, Any]:
+        cid, data = await self._get_cycle_resource(cycle_id)
         if data is None:
             return {"found": False, "cycle_id": cid, "note": f"Cycle {cid} not found."}
         return data
@@ -563,8 +608,7 @@ class WhoopClient:
         return data
 
     async def get_cycle_sleep(self, cycle_id: str | int) -> dict[str, Any]:
-        cid = validate_resource_id(cycle_id, name="cycle_id")
-        data = await self._request("GET", f"/v2/cycle/{cid}/sleep", allow_404=True)
+        cid, data = await self._get_cycle_resource(cycle_id, "/sleep")
         if data is None:
             return {
                 "found": False,
@@ -574,8 +618,7 @@ class WhoopClient:
         return data
 
     async def get_cycle_recovery(self, cycle_id: str | int) -> dict[str, Any]:
-        cid = validate_resource_id(cycle_id, name="cycle_id")
-        data = await self._request("GET", f"/v2/cycle/{cid}/recovery", allow_404=True)
+        cid, data = await self._get_cycle_resource(cycle_id, "/recovery")
         if data is None:
             return {
                 "found": False,
@@ -631,7 +674,13 @@ class WhoopClient:
     # --- Auth status & CLI-only revoke ---
 
     def auth_status(self) -> dict[str, Any]:
-        """Return token metadata without ever exposing token values."""
+        """Return stored token metadata without network calls or token values.
+
+        ``expires_at`` / ``expired`` describe the short-lived access token as
+        stored on disk. An expired access token is normal between requests: the
+        next API call refreshes it with the refresh token and persists the new
+        expiry. Use :meth:`check_auth` to refresh first and report live state.
+        """
         tokens = self.token_store.load()
         if tokens is None:
             return {
@@ -639,15 +688,45 @@ class WhoopClient:
                 "token_file": str(self.token_store.path),
                 "scopes": [],
                 "expires_at": None,
+                "expires_in_seconds": None,
                 "expired": None,
+                "obtained_at": None,
+                "auto_refresh": False,
             }
         return {
             "authenticated": True,
             "token_file": str(self.token_store.path),
             "scopes": tokens.scopes_list(),
             "expires_at": tokens.expires_at_iso(),
+            "expires_in_seconds": tokens.expires_in_seconds(),
             "expired": tokens.is_expired(leeway_seconds=0.0),
+            "obtained_at": tokens.obtained_at_iso(),
+            "auto_refresh": bool(tokens.refresh_token),
         }
+
+    async def check_auth(self, *, refresh_if_expired: bool = True) -> dict[str, Any]:
+        """Report auth state, refreshing an expired access token first.
+
+        Uses the same locked refresh path as API calls, so the reported
+        ``expires_at`` is the real current expiry and a dead refresh token is
+        detected (``refresh_error``) instead of surfacing on the next data call.
+        Never raises for refresh failures and never returns token values.
+        """
+        status = self.auth_status()
+        status["refreshed"] = False
+        if not status["authenticated"] or not refresh_if_expired:
+            return status
+        tokens = self.token_store.load()
+        if tokens is None or not tokens.is_expired(leeway_seconds=REFRESH_LEEWAY_SECONDS):
+            return status
+        try:
+            await self.refresh_tokens()
+        except WhoopError as exc:
+            status["refresh_error"] = redact_secrets(str(exc))
+            return status
+        status = self.auth_status()
+        status["refreshed"] = True
+        return status
 
     async def revoke_access(self) -> None:
         """Revoke WHOOP OAuth access (CLI only — not exposed as an MCP tool)."""

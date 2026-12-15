@@ -33,6 +33,13 @@ whoop-mcp auth status
 
 Shows whether tokens exist, their granted scopes, and the access-token expiry timestamp. Never prints tokens.
 
+This command reads the token file only and makes no network call. WHOOP access
+tokens last about an hour, so between requests it can report
+`access token expired; refreshed automatically on next request`. That is normal:
+the next API call refreshes and saves new tokens. Run `whoop-mcp auth refresh` to
+refresh now, or call the `auth_status` MCP tool, which refreshes an expired token
+first by default.
+
 ### Force refresh
 
 ```bash
@@ -55,5 +62,7 @@ WHOOP **rotates** `refresh_token` on every refresh and immediately invalidates t
 
 - **Atomic writes**: Every save writes to a temporary file in the same directory with mode `0600`, calls `fsync`, and atomically swaps it into place with `os.replace`.
 - **Refresh locking**: Refresh calls are guarded by both an in-process `asyncio.Lock` and an advisory `fcntl` file lock. After acquiring both locks, `whoop-mcp` re-reads the token file so concurrent requests never double-refresh.
-- **Proactive + reactive refresh**: Tokens are refreshed proactively ~60 seconds before expiry, and on an unexpected `401` the client refreshes once and retries once.
+- **Proactive + reactive refresh**: A valid access token is reused until ~60 seconds before expiry, then refreshed once and saved; on an unexpected `401` the client refreshes once and retries once.
+- **What is saved on refresh**: the new access token, its expiry, the rotated refresh token, and `obtained_at` (issue time). If WHOOP ever omits `refresh_token` or `scope` from a refresh response, the previous values are kept rather than failing.
+- **Token file format**: `access_token`, `refresh_token`, `expires_at` (Unix seconds), `scope`, `token_type`, and since 0.2.1 the optional `obtained_at`. Older files load unchanged, and older versions ignore `obtained_at`, so no migration is needed in either direction.
 - **When refresh fails**: If a refresh token is revoked or invalidated (`invalid_grant`), re-run `whoop-mcp auth login` (or `docker compose exec -it whoop-mcp whoop-mcp auth login --paste`).

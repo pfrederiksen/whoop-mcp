@@ -67,12 +67,30 @@ Returns workouts (`sport_name`, `score.strain`, `score.zone_durations`, `average
 ## Single-resource tools
 
 Each returns the WHOOP v2 object, or `{"found": false, ..., "note": "..."}` on `404`.
+ID arguments accept a string or an integer of any size; they are handled as strings
+internally and are never narrowed to 32 bits. In API v2, sleep and workout IDs are
+UUID strings; cycle IDs are integers.
 
 - **`get_cycle(cycle_id)`** — `GET /v2/cycle/{cycleId}`
 - **`get_sleep(sleep_id)`** — `GET /v2/activity/sleep/{sleepId}`
 - **`get_workout(workout_id)`** — `GET /v2/activity/workout/{workoutId}`
 - **`get_cycle_sleep(cycle_id)`** — `GET /v2/cycle/{cycleId}/sleep`
 - **`get_cycle_recovery(cycle_id)`** — `GET /v2/cycle/{cycleId}/recovery`
+
+### Cycle IDs above 2^31 (negative cycle IDs)
+
+WHOOP serializes cycle IDs as **signed 32-bit integers**. The ID sequence passed
+2^31 in December 2026, so new cycles come back from WHOOP itself with a negative
+`id` / `cycle_id` (for example `-2145071481`, which is the wrapped form of
+`2149895815` = `-2145071481 + 2^32`). `whoop-mcp` passes these values through
+unchanged; it does not cast or rewrite IDs.
+
+- Pass the ID exactly as a list tool returned it (negative values are valid).
+- If you pass the other spelling, `get_cycle`, `get_cycle_sleep`, and
+  `get_cycle_recovery` retry once with the 32-bit alias when the first request
+  returns `404` (WHOOP's recovery endpoint only accepts the negative form).
+- Sort records by `start` or `created_at`, not by numeric ID: new negative IDs
+  sort below older positive ones (WHOOP's `/v2/recovery` listing does this too).
 
 ---
 
@@ -107,7 +125,27 @@ Returns `height_meter`, `weight_kilogram`, and `max_heart_rate` from `GET /v2/us
 
 ### `auth_status`
 
-Returns whether tokens exist, granted scopes, and expiry timestamp — never token values.
+Returns whether tokens exist, granted scopes, and the access-token expiry — never token values.
+
+| Parameter | Type | Default | Notes |
+|---|---|---|---|
+| `refresh_if_expired` | `bool` | `true` | Refresh an expired access token first, through the same locked refresh path as data calls, so `expires_at` is the real current expiry. `false` reports the stored file with no network call. |
+
+WHOOP access tokens last about an hour. Between requests the stored access token
+can be expired; that is normal, because every data call refreshes it first and
+saves the new expiry and rotated refresh token. With the default
+`refresh_if_expired=true`, a dead refresh token shows up here as `refresh_error`
+(re-run `whoop-mcp auth login`) instead of on the next data call.
+
+| Field | Meaning |
+|---|---|
+| `expires_at` | Access-token expiry (UTC) |
+| `expires_in_seconds` | Seconds until expiry (negative if expired) |
+| `expired` | Access token is past `expires_at` |
+| `obtained_at` | When the current access token was issued (`null` for token files written before 0.2.1) |
+| `auto_refresh` | A refresh token is stored, so expired access tokens refresh automatically |
+| `refreshed` | This call refreshed the token |
+| `refresh_error` | Present only if the refresh attempt failed (redacted) |
 
 ```json
 {
@@ -123,6 +161,10 @@ Returns whether tokens exist, granted scopes, and expiry timestamp — never tok
     "offline"
   ],
   "expires_at": "2026-12-09T23:00:00Z",
-  "expired": false
+  "expires_in_seconds": 3542,
+  "expired": false,
+  "obtained_at": "2026-12-09T22:00:00Z",
+  "auto_refresh": true,
+  "refreshed": true
 }
 ```

@@ -12,12 +12,12 @@
 #
 # Pinned image: build and tag each version explicitly, and keep the previous
 # tag for rollback:
-#   docker build -t whoop-mcp:0.2.0 .
+#   docker build -t whoop-mcp:0.2.1 .
 #   docker compose up -d            # recreates with the pinned image
 
 services:
   whoop-mcp:
-    image: whoop-mcp:0.2.0
+    image: whoop-mcp:0.2.1
     logging:
       driver: local
       options:

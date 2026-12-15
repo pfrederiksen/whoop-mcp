@@ -74,7 +74,7 @@ whoop_mcp_api_errors_total{status="429"} 1
 whoop_mcp_last_successful_fetch_timestamp_seconds 1797000000
 # HELP whoop_mcp_build_info Build information; value is always 1.
 # TYPE whoop_mcp_build_info gauge
-whoop_mcp_build_info{version="0.2.0"} 1
+whoop_mcp_build_info{version="0.2.1"} 1
 ```
 
 ## Quick check
