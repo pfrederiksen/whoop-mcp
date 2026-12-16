@@ -7,7 +7,7 @@
 # Multi-platform (registry push):
 #   docker buildx build --platform linux/amd64,linux/arm64 -t you/whoop-mcp:latest --push .
 
-FROM python:3.13-slim
+FROM python:3.15-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
